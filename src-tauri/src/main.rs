@@ -1554,7 +1554,7 @@ fn start_recorder(state: Arc<AppState>, app_handle: tauri::AppHandle) {
                 dirty = false;
                 last_save = std::time::Instant::now();
             }
-            thread::sleep(Duration::from_millis(if active {100} else {250}).saturating_sub(started.elapsed()));
+            thread::sleep(Duration::from_millis(if active {250} else {500}).saturating_sub(started.elapsed()));
         }
     });
 }
