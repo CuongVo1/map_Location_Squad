@@ -765,7 +765,7 @@ fn start_hotkey_watcher(state: Arc<AppState>, app_handle: tauri::AppHandle) {
         let processing = Arc::new(std::sync::atomic::AtomicBool::new(false));
         loop {
             let hotkey = parse_hotkey(&state.data.lock().unwrap().poi_hotkey).unwrap_or_default();
-            if is_hotkey_pressed(&hotkey) && is_scum_foreground() {
+            if !hotkey.contains(&CAPTURE_KEY.load(std::sync::atomic::Ordering::SeqCst)) && is_hotkey_pressed(&hotkey) && is_scum_foreground() {
                 // Block if already processing
                 if processing.load(std::sync::atomic::Ordering::SeqCst) {
                     while is_hotkey_pressed(&hotkey) {
@@ -1078,7 +1078,7 @@ fn start_pause_hotkey_watcher(state: Arc<AppState>, app_handle: tauri::AppHandle
         let mut was_down = false;
         loop {
             let hotkey = parse_hotkey(&state.data.lock().unwrap().pause_hotkey).unwrap_or_default();
-            let pressed = pause_hotkey_context(&app_handle) && is_hotkey_pressed(&hotkey);
+            let pressed = !hotkey.contains(&CAPTURE_KEY.load(std::sync::atomic::Ordering::SeqCst)) && pause_hotkey_context(&app_handle) && is_hotkey_pressed(&hotkey);
             if pressed && !was_down {
                 was_down = true;
                 apply_tracking_pause_toggle(&state, &app_handle);
@@ -1101,7 +1101,7 @@ fn start_bigmap_hotkey_watcher(state: Arc<AppState>, app_handle: tauri::AppHandl
             // Opening requires SCUM foreground; closing also works while the bigmap
             // window itself has focus (e.g. right after clicking on it).
             let bigmap_hotkey = parse_hotkey(&state.data.lock().unwrap().bigmap_hotkey).unwrap_or_default();
-            let combo_pressed = (scum_fg || bigmap_fg) && is_hotkey_pressed(&bigmap_hotkey);
+            let combo_pressed = !bigmap_hotkey.contains(&CAPTURE_KEY.load(std::sync::atomic::Ordering::SeqCst)) && (scum_fg || bigmap_fg) && is_hotkey_pressed(&bigmap_hotkey);
 
             if combo_pressed && !combo_down {
                 combo_down = true;
@@ -1248,6 +1248,24 @@ fn scum_elevation_mismatch(hwnd: HWND) -> bool {
     matches!((scum_elevated, self_elevated), (Some(true), Some(false)))
 }
 
+static CAPTURE_KEY: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0x7A);
+fn capture_key_code(key: &str) -> Option<u16> {
+    match key { "F11" => Some(0x7A), "F9" => Some(0x78), "F12" => Some(0x7B), "Delete" => Some(0x2E), "End" => Some(0x23), _ => None }
+}
+#[tauri::command]
+fn set_capture_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
+    let code = capture_key_code(&key).ok_or("Unsupported capture key")?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("capture-key.txt"), key).map_err(|e| e.to_string())?;
+    CAPTURE_KEY.store(code, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+#[tauri::command]
+fn get_capture_key() -> String {
+    match CAPTURE_KEY.load(std::sync::atomic::Ordering::SeqCst) { 0x78 => "F9", 0x7B => "F12", 0x2E => "Delete", 0x23 => "End", _ => "F11" }.into()
+}
+
 #[cfg(windows)]
 fn send_f11_to_scum() -> Result<(), String> {
     let hwnd = find_scum_window().ok_or("SCUM-Fenster nicht gefunden".to_string())?;
@@ -1260,12 +1278,13 @@ fn send_f11_to_scum() -> Result<(), String> {
         return Err("SCUM läuft mit Administratorrechten, SCUM Walker nicht. Windows blockiert dadurch die Tastatureingabe. Bitte starte SCUM Walker ebenfalls als Administrator.".to_string());
     }
 
+    let capture_key = CAPTURE_KEY.load(std::sync::atomic::Ordering::SeqCst);
     // Falls der Nutzer gerade physisch Alt (oder Shift) hält, würde unser injiziertes
     // F11 von SCUM je nach Keybinding als andere Kombination interpretiert werden
     // (z. B. Alt+C = Bauelement neu bauen/reparieren). Kurz warten, bis Alt/Shift
     // losgelassen wird, bevor wir F11 senden - sonst überspringen.
-    if is_key_pressed(VK_MENU) || is_key_pressed(VK_SHIFT) || is_key_pressed(VK_CONTROL.0) || is_key_pressed(0x7A) {
-        return Err("Modifier or F11 held; skipping sample".to_string());
+    if is_key_pressed(VK_MENU) || is_key_pressed(VK_SHIFT) || is_key_pressed(VK_CONTROL.0) || is_key_pressed(capture_key) {
+        return Err("Modifier or capture key held; skipping sample".to_string());
     }
 
     fn kbd_input(scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -1283,9 +1302,10 @@ fn send_f11_to_scum() -> Result<(), String> {
         }
     }
 
-    let scan = unsafe { MapVirtualKeyW(0x7A, MAPVK_VK_TO_VSC) as u16 };
-    let down = KEYBD_EVENT_FLAGS(KEYEVENTF_SCANCODE.0);
-    let up = KEYBD_EVENT_FLAGS(KEYEVENTF_SCANCODE.0 | KEYEVENTF_KEYUP.0);
+    let scan = unsafe { MapVirtualKeyW(capture_key as u32, MAPVK_VK_TO_VSC) as u16 };
+    let extended = if matches!(capture_key, 0x2E | 0x23) { 1 } else { 0 };
+    let down = KEYBD_EVENT_FLAGS(KEYEVENTF_SCANCODE.0 | extended);
+    let up = KEYBD_EVENT_FLAGS(KEYEVENTF_SCANCODE.0 | KEYEVENTF_KEYUP.0 | extended);
     unsafe { SendInput(&[kbd_input(scan, down)], std::mem::size_of::<INPUT>() as i32); }
     thread::sleep(Duration::from_millis(15));
     unsafe { SendInput(&[kbd_input(scan, up)], std::mem::size_of::<INPUT>() as i32); }
@@ -2930,7 +2950,7 @@ fn create_overlay_window(app: &tauri::AppHandle, config: &OverlayConfig) -> Resu
     let h = config.height.filter(|&h| h >= 200).unwrap_or(450);
     eprintln!("[overlay] Erstelle Fenster: {}x{} an {:?},{:?}", w, h, config.x, config.y);
     let mut overlay_builder = WebviewWindowBuilder::new(app, "overlay", tauri::WebviewUrl::App("overlay.html".into()))
-        .title("SCUM Walker Overlay")
+        .title("SCUM Universal MiniMap Overlay")
         .inner_size(w as f64, h as f64)
         .min_inner_size(200.0, 200.0)
         .decorations(false)
@@ -3111,7 +3131,27 @@ fn start_overlay_tab_watcher(app: tauri::AppHandle) {
     use std::sync::atomic::Ordering::SeqCst;
     thread::spawn(move || {
         let mut was_down = false;
+        let mut previous = [false; 4];
+        let mut next_repeat = [std::time::Instant::now(); 2];
         loop {
+            let keys = [0x21u16, 0x22, 0x24, 0x2D];
+            for (i, key) in keys.iter().enumerate() {
+                let pressed = is_key_pressed(*key);
+                let now = std::time::Instant::now();
+                let repeat = i < 2 && previous[i] && now >= next_repeat[i];
+                if pressed && (!previous[i] || repeat) && is_scum_foreground() && !is_key_pressed(VK_MENU) && !is_key_pressed(VK_CONTROL.0) && !is_key_pressed(VK_SHIFT) {
+                    if i < 2 { next_repeat[i] = now + Duration::from_millis(if previous[i] { 110 } else { 350 }); }
+                    if i == 3 {
+                        let enabled = !OVERLAY_ENABLED.load(SeqCst);
+                        OVERLAY_ENABLED.store(enabled, SeqCst);
+                        TAB_HIDDEN.store(false, SeqCst);
+                        if let Some(w) = app.get_webview_window("overlay") { if enabled { let _ = w.show(); let _ = w.set_ignore_cursor_events(true); } else { let _ = w.hide(); } }
+                    } else if OVERLAY_ENABLED.load(SeqCst) && !TAB_HIDDEN.load(SeqCst) {
+                        ws_broadcast(serde_json::json!(["minimap-zoom", ["in", "out", "reset"][i]]).to_string());
+                    }
+                }
+                previous[i] = pressed;
+            }
             let down = is_key_pressed(0x09);
             if down && !was_down && is_scum_foreground() && !is_key_pressed(VK_MENU) && OVERLAY_ENABLED.load(SeqCst) {
                 let hidden = !TAB_HIDDEN.load(SeqCst);
@@ -3174,6 +3214,7 @@ fn main() {
             });
         }))
         .setup(move |app| {
+            if let Ok(dir) = app.path().app_data_dir() { if let Ok(key) = std::fs::read_to_string(dir.join("capture-key.txt")) { if let Some(code) = capture_key_code(key.trim()) { CAPTURE_KEY.store(code, std::sync::atomic::Ordering::SeqCst); } } }
             let open_item = MenuItem::with_id(app, "v3_open", "Open", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "v3_quit", "Quit", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&open_item, &quit_item])?;
@@ -3318,6 +3359,8 @@ fn main() {
             is_live_tracking,
             is_tracking_paused,
             toggle_tracking_pause,
+            set_capture_key,
+            get_capture_key,
             set_tracking_interval,
             get_tracking_interval,
             ws_broadcast_msg,

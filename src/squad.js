@@ -1,6 +1,8 @@
 (() => {
   const $ = (id) => document.getElementById(id),
     invoke = window.__TAURI__.core.invoke;
+  const SQUAD_URL = "wss://scum-squad.scum-squad-hotroniube.workers.dev/ws";
+  const GAME_SERVER = "119.59.118.193:50003";
   let ws = null,
     config = null,
     retry = null,
@@ -87,29 +89,18 @@
   $("sqConnect").onclick = () => {
     stop();
     try {
-      const u = new URL($("sqUrl").value.trim());
-      if (!["https:", "wss:"].includes(u.protocol) || u.username || u.password)
-        throw Error();
-      u.protocol = "wss:";
-      u.pathname = "/ws";
-      u.search = "";
-      u.hash = "";
-      const name = $("sqName").value.trim(),
-        server = $("sqServer").value.trim(),
-        token = $("sqToken").value.trim();
-      if (!name || !server || !token) throw Error();
-      config = { url: u.href, name, server, token };
-      for (const id of ["sqUrl", "sqName", "sqServer"])
-        localStorage.setItem(id, $(id).value);
+      const name = $("sqName").value.trim(), token = $("sqToken").value.trim();
+      if (!name || !token) throw Error();
+      config = { url: SQUAD_URL, name, server: GAME_SERVER, token };
+      localStorage.setItem("sqName", name);
       $("sqToken").value = "";
       connect();
     } catch {
-      status("Kiểm tra URL HTTPS, nickname, server và mã thành viên");
+      status("Nhập nickname và mã thành viên");
     }
   };
   $("sqDisconnect").onclick = stop;
-  for (const id of ["sqUrl", "sqName", "sqServer"])
-    $(id).value = localStorage.getItem(id) || "";
+  $("sqName").value = localStorage.getItem("sqName") || "";
   window.__TAURI__.event.listen("coord-update", (e) => {
     latest = { ...e.payload, received: Date.now() };
   });
@@ -139,5 +130,13 @@
     if (changed) publish();
     else if (members.size) publish();
   }, 1000);
+  const capture = $("captureKey");
+  if (capture) {
+    invoke("get_capture_key").then(k => capture.value = k).catch(() => {});
+    capture.onchange = async () => {
+      try { await invoke("set_capture_key", {key: capture.value}); $("captureKeyStatus").textContent = "Đã lưu. Phải khớp phím trong SCUM."; }
+      catch(e) { $("captureKeyStatus").textContent = String(e); capture.value = await invoke("get_capture_key"); }
+    };
+  }
   window.addEventListener("beforeunload", stop);
 })();

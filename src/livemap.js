@@ -303,7 +303,7 @@
 
   // Restore saved view (not in bigmap mode - it always shows the full fixed map)
   if (!isBigMap) {
-    const savedZoom = parseInt(safeGetStorage('livemap.leafletZoom', ''));
+    const savedZoom = parseFloat(safeGetStorage(v3Overlay?'combat.zoom':'livemap.leafletZoom', ''));
     const savedLat = parseFloat(safeGetStorage('livemap.leafletLat', ''));
     const savedLng = parseFloat(safeGetStorage('livemap.leafletLng', ''));
     if (!isNaN(savedZoom) && !isNaN(savedLat) && !isNaN(savedLng)) {
@@ -321,7 +321,7 @@
 
   map.on('zoomend moveend', () => {
     const c = map.getCenter();
-    safeSetStorage('livemap.leafletZoom', String(map.getZoom()));
+    safeSetStorage(v3Overlay?'combat.zoom':'livemap.leafletZoom', String(map.getZoom()));
     safeSetStorage('livemap.leafletLat', c.lat.toFixed(2));
     safeSetStorage('livemap.leafletLng', c.lng.toFixed(2));
     updateZoomLabel();
@@ -847,7 +847,7 @@
 
   function renderPois() {
     clearPois();
-    if (!data.pois) return;
+    if (v3Overlay || !data.pois) return;
     const hidden = data.hidden_categories || [];
     poiClusterGroup = createPoiGroup();
     data.pois.filter(poi => !hidden.includes(poi.category || 'Unkategorisiert')).forEach(poi => {
@@ -978,14 +978,14 @@
       const ll = L.latLng(gameToLatLng(p.x,p.y));
       let entry = squadMarkers.get(p.id);
       if (!entry) {
-        const marker = L.marker(ll,{interactive:false,icon:L.divIcon({className:'squad-marker',html:'<div style="color:#58caff;font-size:20px;text-shadow:0 1px 3px black">▲</div>',iconSize:[20,20],iconAnchor:[10,10]})}).addTo(map);
-        const label=document.createElement('span'); marker.bindTooltip(label,{permanent:true,direction:'bottom',className:'squad-label'});
+        const marker = L.marker(ll,{interactive:false,icon:L.divIcon({className:'squad-marker',html:v3Overlay?'<div style="width:8px;height:8px;border-radius:50%;background:#58caff;border:1px solid #17364b;box-sizing:border-box"></div>':'<div style="color:#58caff;font-size:20px;text-shadow:0 1px 3px black">▲</div>',iconSize:v3Overlay?[8,8]:[20,20],iconAnchor:v3Overlay?[4,4]:[10,10]})}).addTo(map);
+        const label=document.createElement('span'); if(!v3Overlay) marker.bindTooltip(label,{permanent:true,direction:'bottom',className:'squad-label'});
         entry={marker,label,from:ll,to:ll,start:performance.now()};squadMarkers.set(p.id,entry);
       }
       if (entry.to.lat!==ll.lat||entry.to.lng!==ll.lng){entry.from=entry.marker.getLatLng();entry.to=ll;entry.start=performance.now();}
-      const arrow=entry.marker.getElement()?.firstElementChild;if(arrow)arrow.style.transform=`rotate(${p.yaw-90}deg)`;
-      const distance=currentPos?Math.round(Math.hypot(p.x-currentPos.x,p.y-currentPos.y)/100):null;
-      entry.label.textContent=String(p.name||'Member').slice(0,24)+(distance===null?'':` · ${distance}m`);
+      const arrow=entry.marker.getElement()?.firstElementChild;if(arrow&&!v3Overlay)arrow.style.transform=`rotate(${p.yaw-90}deg)`;
+      if (!v3Overlay) { const distance=currentPos?Math.round(Math.hypot(p.x-currentPos.x,p.y-currentPos.y)/100):null;
+      entry.label.textContent=String(p.name||'Member').slice(0,24)+(distance===null?'':` · ${distance}m`); }
     }
     for(const [id,e] of squadMarkers)if(!seen.has(id)){map.removeLayer(e.marker);squadMarkers.delete(id);}
   }
@@ -1259,6 +1259,7 @@
         if (navLayer) navLayer.setStyle({ color });
         break;
       }
+      case 'minimap-zoom': { if(v3Overlay){const z=msgData==='reset'?Number(safeGetStorage('combat.defaultZoom','2')):map.getZoom()+(msgData==='in'?0.25:-0.25);map.setView(currentPos?gameToLatLng(currentPos.x,currentPos.y):map.getCenter(),Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),z)),{animate:false});} break; }
       case 'squad-members': { renderSquad(msgData); break; }
       case 'coord-update': {
         const newPos = msgData;
@@ -1479,7 +1480,7 @@
     return L.divIcon({className:'v32-poi-wrap',html:`<span class="v32-poi" style="--poi:${color}" aria-label="${v32Esc(kind[1])}">${v32Glyphs[kind[0]]}</span>`,iconSize:[25,29],iconAnchor:[12,27],popupAnchor:[0,-27]});
   }
   function v32Draw(){
-    v32Layer.clearLayers();if(!v32Data)return;
+    v32Layer.clearLayers();if(v32Overlay||!v32Data)return;
     let shown=0;
     for(const m of v32Data.markers){
       if(!v32Selected.has(m.categoryId))continue;

@@ -15,3 +15,6 @@ Windows Tauri source based on v0.9.0. No Steam authentication. Only use where th
 - Squad sends changed positions at up to 10Hz, unchanged heartbeat 1Hz. Stale remote positions disappear after about 3.5–4.5s. No remote location history. Game server label is user-supplied, not verified. No automatic game squad verification. Token holders can spoof their own coordinates. No end-to-end encryption beyond TLS. Cloudflare quotas may be exceeded; check usage. No automatic deployment performed.
 - TAB toggle inherited from v0.9; ESC may desync. Squad requires main launcher webview to stay alive. No Windows build or live SCUM test performed in this environment.
 "# map_Location_Squad" 
+
+## Internal minimap controls
+PgUp/PgDn: zoom (hold to repeat); Home: reset; Insert: toggle; Tab: inventory toggle. Capture key is configurable in Advanced settings and must match SCUM Input.ini. Legacy hotkeys containing the capture key are disabled to prevent conflicts. Squad endpoint and server are fixed; existing member tokens remain valid. Windows build and in-game testing required.

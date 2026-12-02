@@ -471,3 +471,6 @@ body.v3-overlay #mapShell::before{content:'S';position:absolute;z-index:1200;bot
 #v32PoiOptions label{display:block;margin:8px 0}
 #v32PoiOptions input:not([type=checkbox]){width:100%;box-sizing:border-box;background:#111c29;color:white;border:1px solid #445;padding:6px}
 #v32PoiCount{color:#9fd1c3}
+
+body.v3-overlay .live-marker-arrow{background:#54ff9d!important}
+body.v3-overlay .squad-label{display:none!important}

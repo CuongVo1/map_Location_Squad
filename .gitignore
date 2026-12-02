@@ -37,3 +37,7 @@ position-gateway/.env
 
 # Private SCUM API test key (never commit)
 src-tauri/src/dev_test_key.local
+
+cloudflare/member-tokens.json
+cloudflare/node_modules/
+cloudflare/.wrangler/
