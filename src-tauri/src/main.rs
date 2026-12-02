@@ -3147,7 +3147,11 @@ fn start_overlay_tab_watcher(app: tauri::AppHandle) {
                         TAB_HIDDEN.store(false, SeqCst);
                         if let Some(w) = app.get_webview_window("overlay") { if enabled { let _ = w.show(); let _ = w.set_ignore_cursor_events(true); } else { let _ = w.hide(); } }
                     } else if OVERLAY_ENABLED.load(SeqCst) && !TAB_HIDDEN.load(SeqCst) {
-                        ws_broadcast(serde_json::json!(["minimap-zoom", ["in", "out", "reset"][i]]).to_string());
+                        let zoom_action = ["in", "out", "reset"][i];
+
+ws_broadcast(
+    serde_json::json!(["minimap-zoom", zoom_action]).to_string()
+);
                     }
                 }
                 previous[i] = pressed;
