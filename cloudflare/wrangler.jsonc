@@ -1,0 +1,1 @@
+{"name":"scum-squad","main":"src/index.js","compatibility_date":"2026-01-01","durable_objects":{"bindings":[{"name":"SQUAD","class_name":"Squad"}]},"migrations":[{"tag":"v1","new_sqlite_classes":["Squad"]}]}
